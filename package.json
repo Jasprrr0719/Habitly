@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "expo start",
     "start": "expo start",
+    "build:web": "expo export -p web",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
