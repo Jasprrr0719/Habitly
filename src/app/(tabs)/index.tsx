@@ -6,7 +6,6 @@ import {
   Pressable,
   StyleSheet,
   RefreshControl,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -24,6 +23,7 @@ import { HabitRow } from '../../components/HabitRow';
 import { FlameProgress } from '../../components/FlameProgress';
 import { Confetti } from '../../components/Confetti';
 import { quoteOfTheDay } from '../../lib/quotes';
+import { confirmAction } from '../../lib/confirm';
 import type { HabitWithStatus } from '../../types';
 
 export default function Today() {
@@ -44,32 +44,21 @@ export default function Today() {
     router.push({ pathname: '/new-habit', params: { id: habit.id } });
   }
 
-  // Habit löschen (mit Rückfrage).
-  function handleDelete(habit: HabitWithStatus) {
-    Alert.alert('Löschen', `„${habit.title}" wirklich löschen?`, [
-      { text: 'Abbrechen', style: 'cancel' },
-      {
-        text: 'Löschen',
-        style: 'destructive',
-        onPress: async () => {
-          removeLocal(habit.id); // sofort aus der Liste nehmen
-          try {
-            await deleteHabit(habit.id);
-          } catch {
-            reload(); // bei Fehler Liste wiederherstellen
-          }
-        },
-      },
-    ]);
+  // Habit löschen (mit Rückfrage, funktioniert im Web und auf dem Handy).
+  async function handleDelete(habit: HabitWithStatus) {
+    const ok = await confirmAction('Löschen', `„${habit.title}" wirklich löschen?`);
+    if (!ok) return;
+    removeLocal(habit.id); // sofort aus der Liste nehmen
+    try {
+      await deleteHabit(habit.id);
+    } catch {
+      reload(); // bei Fehler Liste wiederherstellen
+    }
   }
 
-  // Long-Press: Aktionsmenü (Bearbeiten / Löschen).
+  // Long-Press: direkt zum Bearbeiten (Löschen geht per Wisch).
   function handleLongPress(habit: HabitWithStatus) {
-    Alert.alert(habit.title, 'Was möchtest du tun?', [
-      { text: 'Bearbeiten', onPress: () => handleEdit(habit) },
-      { text: 'Löschen', style: 'destructive', onPress: () => handleDelete(habit) },
-      { text: 'Abbrechen', style: 'cancel' },
-    ]);
+    handleEdit(habit);
   }
 
   const done = habits.filter((h) => h.completedToday).length;
@@ -120,16 +109,37 @@ export default function Today() {
         <View style={styles.week}>
           {days.map((d) => {
             const active = isSameDay(d, selected);
+            // Tage in der Zukunft: nicht auswählbar, abgedimmt.
+            const today = new Date();
+            today.setHours(23, 59, 59, 999);
+            const isFuture = d.getTime() > today.getTime();
             return (
               <Pressable
                 key={d.toISOString()}
-                style={[styles.dayCell, active && styles.dayCellActive]}
-                onPress={() => setSelected(d)}
+                disabled={isFuture}
+                style={[
+                  styles.dayCell,
+                  active && styles.dayCellActive,
+                  isFuture && styles.dayCellFuture,
+                ]}
+                onPress={() => !isFuture && setSelected(d)}
               >
-                <Text style={[styles.dayLetter, active && styles.dayTextActive]}>
+                <Text
+                  style={[
+                    styles.dayLetter,
+                    active && styles.dayTextActive,
+                    isFuture && styles.dayTextFuture,
+                  ]}
+                >
                   {weekdayShort(d)}
                 </Text>
-                <Text style={[styles.dayNum, active && styles.dayTextActive]}>
+                <Text
+                  style={[
+                    styles.dayNum,
+                    active && styles.dayTextActive,
+                    isFuture && styles.dayTextFuture,
+                  ]}
+                >
                   {d.getDate()}
                 </Text>
               </Pressable>
@@ -156,7 +166,9 @@ export default function Today() {
                 key={h.id}
                 habit={h}
                 onToggle={toggle}
+                onPress={handleEdit}
                 onLongPress={handleLongPress}
+                onDelete={handleDelete}
               />
             ))}
           </View>

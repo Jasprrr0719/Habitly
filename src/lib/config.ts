@@ -15,7 +15,7 @@
  * │                       → Zum Ansehen des Anmelde-Flows.       │
  * └─────────────────────────────────────────────────────────────┘
  */
-export const DEMO_MODE = true;
+export const DEMO_MODE = false;
 
 /** Login-Screen auch im Demo-Modus zeigen (nur Optik, kein echtes Konto). */
 export const SHOW_LOGIN_IN_DEMO = true;

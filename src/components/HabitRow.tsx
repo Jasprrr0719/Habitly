@@ -5,8 +5,9 @@ import {
   Pressable,
   StyleSheet,
   Animated,
+  PanResponder,
 } from 'react-native';
-import { Check, Flame, Bell } from 'lucide-react-native';
+import { Check, Flame, Bell, Trash2 } from 'lucide-react-native';
 import { colors, radius, spacing, sizes, typography } from '../theme/tokens';
 import { getHabitIcon } from '../theme/icons';
 import { getCategory } from '../lib/categories';
@@ -34,10 +35,12 @@ interface Props {
   onPress?: (habit: HabitWithStatus) => void;
   /** Wird bei langem Druck ausgelöst (öffnet Aktionen). */
   onLongPress?: (habit: HabitWithStatus) => void;
+  /** Wird beim Wischen nach links + Tippen auf Löschen ausgelöst. */
+  onDelete?: (habit: HabitWithStatus) => void;
 }
 
 /** Listeneintrag: Icon · Titel/Kategorie/Streak · animierter Check-Kreis. */
-export function HabitRow({ habit, onToggle, onPress, onLongPress }: Props) {
+export function HabitRow({ habit, onToggle, onPress, onLongPress, onDelete }: Props) {
   const Icon = getHabitIcon(habit.icon);
   const category = getCategory(habit.category);
   const done = habit.completedToday;
@@ -45,6 +48,45 @@ export function HabitRow({ habit, onToggle, onPress, onLongPress }: Props) {
 
   // Kurzer "Pop"-Effekt beim Antippen des Kreises.
   const pop = useRef(new Animated.Value(1)).current;
+
+  // Horizontale Verschiebung für Wisch-zum-Löschen.
+  const translateX = useRef(new Animated.Value(0)).current;
+  const swipeOpen = useRef(false);
+  const DELETE_W = 80; // Breite des Löschen-Bereichs
+
+  const panResponder = useRef(
+    PanResponder.create({
+      // Nur reagieren, wenn klar horizontal gewischt wird.
+      onMoveShouldSetPanResponder: (_e, g) =>
+        Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderMove: (_e, g) => {
+        // Nur nach links ziehen lassen (negative dx), begrenzt.
+        const base = swipeOpen.current ? -DELETE_W : 0;
+        let next = base + g.dx;
+        if (next > 0) next = 0;
+        if (next < -DELETE_W - 20) next = -DELETE_W - 20;
+        translateX.setValue(next);
+      },
+      onPanResponderRelease: (_e, g) => {
+        const shouldOpen = g.dx < -40 || (swipeOpen.current && g.dx < 40);
+        swipeOpen.current = shouldOpen;
+        Animated.spring(translateX, {
+          toValue: shouldOpen ? -DELETE_W : 0,
+          useNativeDriver: true,
+          friction: 7,
+        }).start();
+      },
+    }),
+  ).current;
+
+  function closeSwipe() {
+    swipeOpen.current = false;
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      friction: 7,
+    }).start();
+  }
 
   function handleToggle() {
     // Kleiner Pop-Effekt beim Tippen.
@@ -64,36 +106,58 @@ export function HabitRow({ habit, onToggle, onPress, onLongPress }: Props) {
   }
 
   return (
-    <Pressable
-      style={styles.row}
-      onLongPress={() => onLongPress?.(habit)}
-      delayLongPress={450}
-      android_ripple={{ color: colors.surfaceAlt }}
-    >
-      {/* Icon-Tile, eingefärbt in Habit-Farbe */}
-      <View
-        style={[
-          styles.iconTile,
-          { backgroundColor: habit.color + '22', borderColor: habit.color + '55' },
-        ]}
+    <View style={styles.swipeWrap}>
+      {/* Roter Löschen-Hintergrund (hinter der Zeile) */}
+      <Pressable
+        style={styles.deleteBg}
+        onPress={() => {
+          closeSwipe();
+          onDelete?.(habit);
+        }}
       >
-        <Icon size={24} color={habit.color} strokeWidth={2.4} />
-      </View>
+        <Trash2 size={22} color={colors.text} strokeWidth={2.4} />
+        <Text style={styles.deleteText}>Löschen</Text>
+      </Pressable>
 
-      <View style={styles.texts}>
-        <Text style={styles.title} numberOfLines={1}>
-          {habit.title}
-        </Text>
-        <View style={styles.metaRow}>
+      {/* Verschiebbare Zeile */}
+      <Animated.View
+        style={{ transform: [{ translateX }] }}
+        {...panResponder.panHandlers}
+      >
+        <Pressable
+          style={styles.row}
+          onLongPress={() => onLongPress?.(habit)}
+          delayLongPress={450}
+          android_ripple={{ color: colors.surfaceAlt }}
+        >
+          {/* Icon-Tile, eingefärbt in Habit-Farbe */}
+          <View
+            style={[
+              styles.iconTile,
+              { backgroundColor: habit.color + '22', borderColor: habit.color + '55' },
+            ]}
+          >
+            <Icon size={24} color={habit.color} strokeWidth={2.4} />
+          </View>
+
+          <View style={styles.texts}>
+            <Text style={styles.title} numberOfLines={1}>
+              {habit.title}
+            </Text>
+            <View style={styles.metaRow}>
           {category && (
             <Text style={styles.category}>{category.label.toUpperCase()}</Text>
           )}
-          {/* Glocke, wenn ein Reminder gesetzt ist */}
+          {/* Glocke, wenn ein Reminder gesetzt ist — antippen öffnet Bearbeiten */}
           {habit.reminder_time && (
-            <View style={styles.bellPill}>
+            <Pressable
+              hitSlop={8}
+              onPress={() => onPress?.(habit)}
+              style={styles.bellPill}
+            >
               <Bell size={11} color={colors.textMuted} strokeWidth={2.4} />
               <Text style={styles.bellText}>{habit.reminder_time}</Text>
-            </View>
+            </Pressable>
           )}
           {/* Flamme: wächst und glüht intensiver mit längerer Streak */}
           {streak > 0 && (
@@ -118,24 +182,47 @@ export function HabitRow({ habit, onToggle, onPress, onLongPress }: Props) {
       </View>
 
       {/* Completion-Kreis: zeigt einen farbigen Haken, keine Füllung */}
-      <Pressable hitSlop={12} onPress={handleToggle}>
-        <Animated.View
-          style={[
-            styles.check,
-            {
-              borderColor: done ? habit.color : colors.border,
-              transform: [{ scale: pop }],
-            },
-          ]}
-        >
-          {done && <Check size={18} color={habit.color} strokeWidth={3.5} />}
-        </Animated.View>
-      </Pressable>
-    </Pressable>
+          <Pressable hitSlop={12} onPress={handleToggle}>
+            <Animated.View
+              style={[
+                styles.check,
+                {
+                  borderColor: done ? habit.color : colors.border,
+                  transform: [{ scale: pop }],
+                },
+              ]}
+            >
+              {done && <Check size={18} color={habit.color} strokeWidth={3.5} />}
+            </Animated.View>
+          </Pressable>
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  swipeWrap: {
+    position: 'relative',
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
+  deleteBg: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 80,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  deleteText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

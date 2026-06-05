@@ -24,10 +24,14 @@ import { loadBodyProfile, saveBodyProfile } from '../../lib/bodyProfile';
 export default function Profile() {
   const { session, signOut } = useAuth();
   const user = session?.user;
-  const fullName = DEMO_MODE
-    ? DEMO_USER.full_name
-    : (user?.user_metadata?.full_name as string) ?? user?.email ?? 'User';
-  const email = DEMO_MODE ? DEMO_USER.email : user?.email ?? '';
+  // E-Mail bevorzugt aus der Session (die im Login eingegebene Adresse),
+  // sonst Demo-Fallback.
+  const email = user?.email ?? (DEMO_MODE ? DEMO_USER.email : '');
+  // Name: aus den Metadaten, sonst der Teil vor dem @ der E-Mail, sonst Fallback.
+  const fullName =
+    (user?.user_metadata?.full_name as string) ??
+    (email ? email.split('@')[0] : null) ??
+    (DEMO_MODE ? DEMO_USER.full_name : 'User');
   const initial = fullName.trim().charAt(0).toUpperCase();
 
   const [habitCount, setHabitCount] = useState(0);
